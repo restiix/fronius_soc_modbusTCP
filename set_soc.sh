@@ -6,6 +6,8 @@
 
 GEN24_IP="homeassistant"
 SLAVE_ID=1
+# Resolve this script's directory for relative helper calls
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 # Default to Storage model (124): MinRsvPct at 40361 with SF at 40375
 REGISTER=40361
 REGISTER_SF=40375
@@ -30,6 +32,7 @@ STORCTL_MODE=""
 STORCTL_ADDR=${STORCTL_ADDR:-40358}
 PRESET=""
 DRY_RUN=0
+SELF_CHECK=0
  
 # Rate limits (percent). Defaults are 100% if not provided.
 CHARGE_LIMIT=${CHARGE_LIMIT:-100}
@@ -102,6 +105,7 @@ function usage() {
   echo "  --storage-base <addr>            # z. B. 40303 (int+SF) oder 40313 (float); berechnet Zieladressen per Offset"
   echo "\nAllgemein:"
   echo "  --dry-run                        # keine Schreibzugriffe, nur Ankündigungen (sicherer Test)"
+  echo "  --self-check                     # prüft Abhängigkeiten und Helferskripte, keine Geräteänderungen"
   exit 1
 }
 
@@ -188,6 +192,8 @@ while [ "${1:-}" != "" ] && [[ "$1" =~ ^- ]]; do
       STATUS_ONLY=1; shift ;;
     --dry-run)
       DRY_RUN=1; shift ;;
+    --self-check)
+      SELF_CHECK=1; shift ;;
     *)
       break ;;
   esac
@@ -199,6 +205,39 @@ function die() {
   echo "ERROR: $*" >&2
   exit 1
 }
+
+# Self-check: prüfen von Tools und Helferskripten; keine Writes
+if [ "$SELF_CHECK" -eq 1 ]; then
+  echo "🔎 Self-check: prüfe Umgebung …"
+  # Prüfe mbpoll
+  if command -v mbpoll >/dev/null 2>&1; then
+    echo "  ✔ mbpoll gefunden: $(command -v mbpoll)"
+  else
+    echo "  ✘ mbpoll nicht gefunden (bitte installieren)"; exit 2
+  fi
+  # Prüfe python3
+  if command -v python3 >/dev/null 2>&1; then
+    echo "  ✔ python3 gefunden: $(command -v python3)"
+  else
+    echo "  ✘ python3 nicht gefunden (bitte installieren)"; exit 2
+  fi
+  # Prüfe Helferskript
+  if [ -f "$SCRIPT_DIR/write_float.py" ]; then
+    echo "  ✔ Helfer vorhanden: $SCRIPT_DIR/write_float.py"
+  else
+    echo "  ✘ Helfer fehlt: $SCRIPT_DIR/write_float.py"; exit 2
+  fi
+  # Probe-Lesen eines kleinen Bereichs ohne Schreiben (proxy, falls erreichbar)
+  echo "  ⏳ Lese Testregister (proxy) …"
+  mbpoll -1 -m tcp "$GEN24_IP" -a "$SLAVE_ID" -t 4 -r 40001 -c 2 -p "$MBPOLL_PORT" >/dev/null 2>&1 && \
+    echo "  ✔ Lesetest (proxy) ok" || echo "  ⚠️ Lesetest (proxy) fehlgeschlagen (optional)"
+  # Direkt (falls WR_IP erreichbar)
+  echo "  ⏳ Lese Testregister (direct) …"
+  mbpoll -1 -m tcp "$WR_IP" -a "$SLAVE_ID" -t 4 -r 40001 -c 2 -p "$WR_PORT" >/dev/null 2>&1 && \
+    echo "  ✔ Lesetest (direct) ok" || echo "  ⚠️ Lesetest (direct) fehlgeschlagen (optional)"
+  echo "✅ Self-check abgeschlossen"
+  exit 0
+fi
 
 # If a storage base is provided, recompute addresses by offsets (Model 124)
 if [ -n "$STORAGE_BASE" ]; then
@@ -521,7 +560,7 @@ echo "🛠️ Setze Reserve-SoC auf $VALUE % ..."
       if [ "$DRY_RUN" -eq 1 ]; then
         echo "   (DRY-RUN) würde Float schreiben (@$REGISTER = $VALUE, $ORDER_ARG)"
       else
-        python3 /mnt/c/Users/admin/source/modbus_tcp_control/write_float.py "$WR_IP" "$WR_PORT" $SLAVE_ID $REGISTER $VALUE $ORDER_ARG || die "Float write failed"
+        python3 "$SCRIPT_DIR/write_float.py" "$WR_IP" "$WR_PORT" $SLAVE_ID $REGISTER $VALUE $ORDER_ARG || die "Float write failed"
       fi
     else
       # try proxy first, then direct
@@ -529,8 +568,8 @@ echo "🛠️ Setze Reserve-SoC auf $VALUE % ..."
       if [ "$DRY_RUN" -eq 1 ]; then
         echo "   (DRY-RUN) würde Float schreiben (@$REGISTER = $VALUE, $ORDER_ARG)"
       else
-        python3 /mnt/c/Users/admin/source/modbus_tcp_control/write_float.py "$GEN24_IP" "$MBPOLL_PORT" $SLAVE_ID $REGISTER $VALUE $ORDER_ARG >/dev/null 2>&1 || \
-          python3 /mnt/c/Users/admin/source/modbus_tcp_control/write_float.py "$WR_IP" "$WR_PORT" $SLAVE_ID $REGISTER $VALUE $ORDER_ARG || die "Float write failed"
+        python3 "$SCRIPT_DIR/write_float.py" "$GEN24_IP" "$MBPOLL_PORT" $SLAVE_ID $REGISTER $VALUE $ORDER_ARG >/dev/null 2>&1 || \
+          python3 "$SCRIPT_DIR/write_float.py" "$WR_IP" "$WR_PORT" $SLAVE_ID $REGISTER $VALUE $ORDER_ARG || die "Float write failed"
       fi
     fi
   else
