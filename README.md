@@ -63,7 +63,20 @@ Examples:
 
 # Use Storage Model base address (float-layout example 40313)
 ./set_soc.sh --storage-base 40313 80
+```
+
+No GRID reference (do not touch ChaGriSet):
+
 ```bash
+# Status without reading/printing ChaGriSet
+GRID_FLAG_ADDR="" ./set_soc.sh --status
+
+# Night profile: block charging hard, allow discharge, set Reserve-SoC to 20%
+GRID_FLAG_ADDR="" ./set_soc.sh --storctl block_charge --charge-limit 0 --discharge-limit 100 20
+
+# Day profile: allow charging from PV again (UI must have grid-charging disabled)
+GRID_FLAG_ADDR="" ./set_soc.sh --storctl allow_all --charge-limit 100 --discharge-limit 100
+```
 
 Advanced options:
 
@@ -105,6 +118,13 @@ Notes:
 - The script interprets InOutWRte_SF as signed (sunssf) and clamps implausible values to -2 to avoid proxy artifacts.
 - When a proxy returns raw 65535 for a limit, status displays "N/A".
 - If you set charge or discharge limit to 0% without specifying `--storctl`, the script auto-enables a matching StorCtl mode (e.g., `block_charge`).
+
+Self-check (safe environment verification):
+
+```bash
+# Verify mbpoll/python3 presence and helper script without any writes
+./set_soc.sh --self-check
+```
 
 Hard charge/discharge control (Storage Control window):
 

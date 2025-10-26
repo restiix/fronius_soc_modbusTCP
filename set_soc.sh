@@ -223,7 +223,7 @@ if [ "$SELF_CHECK" -eq 1 ]; then
   fi
   # Prüfe Helferskript
   if [ -f "$SCRIPT_DIR/write_float.py" ]; then
-    echo "  ✔ Helfer vorhanden: $SCRIPT_DIR/write_float.py"
+    echo "  ✔ Helfer vorhanden: write_float.py (im Skriptverzeichnis)"
   else
     echo "  ✘ Helfer fehlt: $SCRIPT_DIR/write_float.py"; exit 2
   fi
